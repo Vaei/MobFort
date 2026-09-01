@@ -93,7 +93,14 @@ Team Fortress 2 is the basis for this shading that Riot built upon - the wrapped
 - **Cavity, never ambient occlusion.** Micro shadowing multiplies base colour and specular, so the same CRM pack serves a lit master in the same project without doubling with the renderer's own occlusion
 - **Emissive rides the albedo's alpha**, so a glowing element costs no texture and no sampler
 - **Debug views** for the diffuse gradient, the rim, the skin and the underglow masks - because a rim weighted to the wrong half of a body looks exactly like a rim weighted correctly until you see them side by side
-- **The claims are asserted, not stated.** **Fort &rarr; Verify Contract** builds an instance per feature and checks all 47 of them against the documentation
+- **The claims are asserted, not stated.** **Fort &rarr; Verify Contract** builds an instance per feature and checks all 53 of them against the documentation
+
+### Your own maths, in a generated material
+
+- **Hooks.** A generated material cannot be hand-edited and keep the edit. Name a material function in Project Settings -> Mob Fort, name a point, and the generator splices it back into the three masters every time it authors
+- **Points:** `Surface`, `Output` and `WorldPositionOffset`
+- **Wired by name.** The function's inputs are matched against the signals live at that point and its outputs replace the ones they are named for. A signal it has no output for passes through untouched
+- **Gate it with a static bool** and an instance that leaves the switch off compiles none of it. Parameters declared inside the function surface on every instance, so a dynamic one can drive it
 
 ## Quick start
 

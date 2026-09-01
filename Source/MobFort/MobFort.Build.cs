@@ -20,6 +20,7 @@ public class MobFort : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"DeveloperSettings",
 				"Projects",
 				"RenderCore",
 			}

@@ -25,6 +25,7 @@ import importlib
 
 import unreal
 
+import fort_hooks
 import fort_version
 
 MEL = unreal.MaterialEditingLibrary
@@ -1214,11 +1215,21 @@ def build_functions():
 # Phase 5 - masters
 # ---------------------------------------------------------------------------
 
-def _finish_master(mat, color_expr, color_out=''):
+def _finish_master(mat, sig, color_expr, color_out=''):
     mat.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
     mat.set_editor_property('blend_mode', unreal.BlendMode.BLEND_OPAQUE)
     mat.set_editor_property('two_sided', False)
-    MEL.connect_material_property(color_expr, color_out, MP.MP_EMISSIVE_COLOR)
+
+    sig = dict(sig)
+    sig['Color'] = (color_expr, color_out)
+    sig = fort_hooks.apply(mat, fort_hooks.OUTPUT, sig, 1600, -600)
+
+    # These masters do not otherwise move a vertex, so a hook here is the only thing on the pin.
+    offset = fort_hooks.apply(mat, fort_hooks.WPO, sig, 1600, 900).get('WorldPositionOffset')
+    if offset is not None:
+        MEL.connect_material_property(offset[0], offset[1], MP.MP_WORLD_POSITION_OFFSET)
+
+    MEL.connect_material_property(sig['Color'][0], sig['Color'][1], MP.MP_EMISSIVE_COLOR)
     _spread(MEL.get_material_expressions(mat))
     errors = MEL.recompile_material(mat)
     save(mat)
@@ -1233,21 +1244,24 @@ def _quality_switches(mat, compose, x, y):
                     'Off drops the cubemap tap.'), '', compose, 'bUseSpecular')
 
 
-def _wire_common(mat, surface, compose):
-    link(surface, 'Albedo', compose, 'Albedo')
-    link(surface, 'SunColor', compose, 'SunColor')
-    link(surface, 'Cavity', compose, 'Cavity')
-    link(surface, 'DiffuseScale', compose, 'DiffuseScale')
-    link(surface, 'Specular', compose, 'Specular')
-    link(surface, 'SpecScale', compose, 'SpecScale')
-    link(surface, 'Emissive', compose, 'Emissive')
-    link(surface, 'Brighten', compose, 'Brighten')
-    link(surface, 'N', compose, 'N')
-    link(surface, 'Roughness', compose, 'Roughness')
-    link(surface, 'Metallic', compose, 'Metallic')
-    link(surface, 'Wet', compose, 'Wet')
-    link(surface, 'FlashColor', compose, 'FlashColor')
-    link(surface, 'FlashAmount', compose, 'FlashAmount')
+# What MF_FortSurface hands MF_FortCompose, which is also what a Surface hook may replace.
+_COMMON_PINS = ['Albedo', 'SunColor', 'Cavity', 'DiffuseScale', 'Specular', 'SpecScale',
+                'Emissive', 'Brighten', 'N', 'Roughness', 'Metallic', 'Wet', 'FlashColor',
+                'FlashAmount']
+
+# Read by the masters rather than passed on to compose, so they are hookable without being pins.
+_EXTRA_PINS = ['NdotV', 'FresnelScale', 'DiffuseTime']
+
+
+def _surface_signals(mat, surface):
+    """The surface as the art authored it, after anything hooked at that point has had it."""
+    sig = {pin: (surface, pin) for pin in _COMMON_PINS + _EXTRA_PINS}
+    return fort_hooks.apply(mat, fort_hooks.SURFACE, sig, 200, -600)
+
+
+def _wire_common(mat, sig, compose):
+    for pin in _COMMON_PINS:
+        link(sig[pin][0], sig[pin][1], compose, pin)
 
 
 def build_base_master():
@@ -1260,17 +1274,19 @@ def build_base_master():
     mat.set_editor_property('used_with_instanced_static_meshes', True)
 
     surface = fn_call(mat, 'MF_FortSurface', 0, 0)
+    sig = _surface_signals(mat, surface)
+
     diffuse = fn_call(mat, 'MF_FortGradientDiffuse', 400, 0)
-    link(surface, 'DiffuseTime', diffuse, 'DiffuseTime')
+    link(sig['DiffuseTime'][0], sig['DiffuseTime'][1], diffuse, 'DiffuseTime')
     link(const(mat, 0.0, 200, 200), '', diffuse, 'SkinMask')
     link(expr(mat, unreal.MaterialExpressionStaticBool, 200, 300), '', diffuse, 'bSkin')
 
     compose = fn_call(mat, 'MF_FortCompose', 800, 0)
-    _wire_common(mat, surface, compose)
+    _wire_common(mat, sig, compose)
     link(diffuse, '', compose, 'Diffuse')
     _quality_switches(mat, compose, 400, 600)
 
-    return mat, _finish_master(mat, compose)
+    return mat, _finish_master(mat, sig, compose)
 
 
 def build_character_master():
@@ -1283,12 +1299,11 @@ def build_character_master():
     mat.set_editor_property('used_with_skeletal_mesh', True)
 
     surface = fn_call(mat, 'MF_FortSurface', 0, 0)
+    sig = _surface_signals(mat, surface)
 
     fx = fn_call(mat, 'MF_FortCharacterFX', 400, 400)
-    link(surface, 'N', fx, 'N')
-    link(surface, 'NdotV', fx, 'NdotV')
-    link(surface, 'DiffuseScale', fx, 'DiffuseScale')
-    link(surface, 'FresnelScale', fx, 'FresnelScale')
+    for pin in ('N', 'NdotV', 'DiffuseScale', 'FresnelScale'):
+        link(sig[pin][0], sig[pin][1], fx, pin)
     link(bool_param(mat, 'bFriendFoeRim', True, GROUP_FEATURES, 200, 400, 5), '',
          fx, 'bFriendFoeRim')
     link(bool_param(mat, 'bUnderglow', True, GROUP_FEATURES, 200, 520, 6,
@@ -1297,14 +1312,14 @@ def build_character_master():
          fx, 'bUnderglow')
 
     diffuse = fn_call(mat, 'MF_FortGradientDiffuse', 800, 0)
-    link(surface, 'DiffuseTime', diffuse, 'DiffuseTime')
+    link(sig['DiffuseTime'][0], sig['DiffuseTime'][1], diffuse, 'DiffuseTime')
     link(fx, 'SkinMask', diffuse, 'SkinMask')
     link(bool_param(mat, 'bSkin', True, GROUP_FEATURES, 600, 200, 4,
                     'Blends the redder skin falloff in where the red vertex channel says so.'), '',
          diffuse, 'bSkin')
 
     compose = fn_call(mat, 'MF_FortCompose', 1200, 0)
-    _wire_common(mat, surface, compose)
+    _wire_common(mat, sig, compose)
     link(diffuse, '', compose, 'Diffuse')
     link(fx, 'Extra', compose, 'Extra')
     link(fx, 'RimMask', compose, 'RimMask')
@@ -1312,7 +1327,7 @@ def build_character_master():
     link(fx, 'UnderglowMask', compose, 'UnderglowMask')
     _quality_switches(mat, compose, 800, 800)
 
-    return mat, _finish_master(mat, compose)
+    return mat, _finish_master(mat, sig, compose)
 
 
 def build_weapon_master():
@@ -1321,15 +1336,17 @@ def build_weapon_master():
     mat.set_editor_property('used_with_skeletal_mesh', True)
 
     surface = fn_call(mat, 'MF_FortSurface', 0, 0)
+    sig = _surface_signals(mat, surface)
+
     diffuse = fn_call(mat, 'MF_FortWeaponDiffuse', 400, 0)
-    link(surface, 'DiffuseTime', diffuse, 'DiffuseTime')
+    link(sig['DiffuseTime'][0], sig['DiffuseTime'][1], diffuse, 'DiffuseTime')
 
     compose = fn_call(mat, 'MF_FortCompose', 800, 0)
-    _wire_common(mat, surface, compose)
+    _wire_common(mat, sig, compose)
     link(diffuse, '', compose, 'Diffuse')
     _quality_switches(mat, compose, 400, 600)
 
-    return mat, _finish_master(mat, compose)
+    return mat, _finish_master(mat, sig, compose)
 
 
 def build_masters():
@@ -1392,6 +1409,8 @@ def build_all():
     # Reloaded here rather than left to the caller: save() holds the reference, so a stamp edited
     # during a session would otherwise keep writing the version it was imported with.
     importlib.reload(fort_version)
+    importlib.reload(fort_hooks)
+    fort_hooks.read()
     _log('authoring %s' % fort_version.plugin_version())
 
     build_textures()
