@@ -288,6 +288,25 @@ float FortUnderglowMask(float NdotV, float Power, float DiffuseScale)
 }
 
 // ---------------------------------------------------------------------------
+// Flash
+// ---------------------------------------------------------------------------
+
+/**
+ * The colour a surface takes on for the few frames after something lands on it.
+ *
+ * Added rather than blended toward. A lerp to a flat colour takes the shading with it, and over the
+ * handful of frames a flash lasts the shape is the only thing still saying who was hit: a character
+ * who goes solid red is a red silhouette and nothing else.
+ *
+ * Not weighted by cavity, for the same reason emissive is not. This is light leaving the surface,
+ * not light landing on it.
+ */
+float3 FortFlash(float3 Color, float Amount)
+{
+	return Color * max(Amount, 0.0f);
+}
+
+// ---------------------------------------------------------------------------
 // Compose
 // ---------------------------------------------------------------------------
 
@@ -298,7 +317,8 @@ float FortUnderglowMask(float NdotV, float Power, float DiffuseScale)
  * with everything else and the character goes milky at exactly the distance the cue was for.
  */
 float3 FortCompose(float3 Albedo, float3 Diffuse, float3 SunColor, float Cavity, float DiffuseScale,
-	float3 Specular, float SpecScale, float Emissive, float3 Extra, float Brighten)
+	float3 Specular, float SpecScale, float Emissive, float3 Extra, float Brighten,
+	float3 FlashColor, float FlashAmount)
 {
 	const float3 Lit = Albedo * Cavity * Diffuse * SunColor * DiffuseScale;
 
@@ -306,7 +326,7 @@ float3 FortCompose(float3 Albedo, float3 Diffuse, float3 SunColor, float Cavity,
 	// that does not catch a reflection. Emissive is the one term it is kept off: something that
 	// glows is not micro shadowed by the surface it is set into.
 	return max(Lit * (1.0f + Brighten) + Specular * Cavity * SpecScale
-		+ Albedo * Emissive + Extra, 0.0f);
+		+ Albedo * Emissive + Extra + FortFlash(FlashColor, FlashAmount), 0.0f);
 }
 
 // ---------------------------------------------------------------------------
@@ -323,11 +343,11 @@ float3 FortCompose(float3 Albedo, float3 Diffuse, float3 SunColor, float Cavity,
  *   1 diffuse gradient        5 friend-or-foe mask      9 roughness
  *   2 specular                6 skin mask              10 metallic
  *   3 world normal            7 underglow mask         11 wetness
- *   4 cavity                  8 distance brighten
+ *   4 cavity                  8 distance brighten      12 flash
  */
 float3 FortDebugView(int Mode, float3 Diffuse, float3 Specular, float3 Normal, float Cavity,
 	float Fresnel, float SkinMask, float Underglow, float Brighten, float Roughness, float Metallic,
-	float Wet)
+	float Wet, float Flash)
 {
 	if (Mode == 1) { return saturate(Diffuse); }
 	if (Mode == 2) { return saturate(Specular); }
@@ -340,5 +360,6 @@ float3 FortDebugView(int Mode, float3 Diffuse, float3 Specular, float3 Normal, f
 	if (Mode == 9) { return saturate(Roughness).xxx; }
 	if (Mode == 10) { return saturate(Metallic).xxx; }
 	if (Mode == 11) { return float3(0.0f, saturate(Wet) * 0.4f, saturate(Wet)); }
+	if (Mode == 12) { return saturate(Flash).xxx; }
 	return 0.0f.xxx;
 }

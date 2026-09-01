@@ -134,6 +134,33 @@ public:
 	UFUNCTION(BlueprintCallable, Category="MobFort|Material")
 	static bool SetGradientRow(UMaterialInstanceDynamic* Instance, EMobFortGradientRow Row, float Index);
 
+	//~ Per primitive ----------------------------------------------------------------------------
+
+	/**
+	 * Flashes a mesh a colour: full strength is that colour added on top of everything else.
+	 *
+	 * Custom primitive data rather than a material parameter, so a hundred characters flash out of
+	 * the two instances they share, and so a mesh whose materials are reassigned underneath it -
+	 * a customisation system swapping a body - keeps whatever it was told last. It also needs no
+	 * dynamic instance, which a skeletal mesh otherwise pays a uniform buffer for.
+	 *
+	 * The material has to have bFlash on. Nothing here can tell whether it does: unlike a
+	 * parameter, primitive data is written to the component and is simply not read by a material
+	 * that does not ask for it.
+	 */
+	UFUNCTION(BlueprintCallable, Category="MobFort|Flash")
+	static void SetFlash(UPrimitiveComponent* Component, const FLinearColor& Color, float Amount);
+
+	/**
+	 * The same for every mesh on an actor: the character, the weapon in their hand, the sheath on
+	 * their back. @return how many meshes were written.
+	 */
+	UFUNCTION(BlueprintCallable, Category="MobFort|Flash")
+	static int32 SetFlashOnActor(AActor* Actor, const FLinearColor& Color, float Amount,
+		FName MeshTag = NAME_None);
+
+	//~ Queries ----------------------------------------------------------------------------------
+
 	/** @return Whether a material is one of MobFort's, which is whether it reflects a panorama at all. */
 	UFUNCTION(BlueprintPure, Category="MobFort|Material")
 	static bool IsFortMaterial(UMaterialInstanceDynamic* Instance);

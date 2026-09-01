@@ -279,6 +279,22 @@ def cpd_scalar(owner, name, index, x, y, desc=None):
     return e
 
 
+def cpd_vector(owner, name, index, x, y, desc=None):
+    """A float4 read from custom primitive data: RGB on the unnamed output, alpha on its own pin.
+
+    Four slots, not the three an RGB pin suggests. A vector parameter compiles to a float4 whatever
+    is masked off it, so Index+3 is claimed either way and MobFortTypes.h counts it that way.
+    """
+    e = expr(owner, unreal.MaterialExpressionVectorParameter, x, y)
+    e.set_editor_property('parameter_name', name)
+    e.set_editor_property('default_value', LC(0, 0, 0, 0))
+    e.set_editor_property('use_custom_primitive_data', True)
+    e.set_editor_property('primitive_data_index', int(index))
+    if desc:
+        e.set_editor_property('desc', desc)
+    return e
+
+
 def vector_param(owner, name, rgba, group, x, y, sort=0, desc=None):
     e = expr(owner, unreal.MaterialExpressionVectorParameter, x, y)
     e.set_editor_property('parameter_name', name)
@@ -688,12 +704,12 @@ return FortFresnelMask(N, NdotV, LocalPos.z, BoundsMin.z, BoundsMax.z,
 
 _CODE_COMPOSE = """
 return FortCompose(Albedo, Diffuse, SunColor, Cavity, DiffuseScale, Specular, SpecScale,
-                   Emissive, Extra, Brighten);
+                   Emissive, Extra, Brighten, FlashColor, FlashAmount);
 """
 
 _CODE_DEBUG = """
 return FortDebugView((int)(Mode + 0.5f), Diffuse, Specular, N, Cavity, Fresnel, SkinMask,
-                     Underglow, Brighten, Roughness, Metallic, Wet);
+                     Underglow, Brighten, Roughness, Metallic, Wet, FlashAmount);
 """
 
 
@@ -858,6 +874,20 @@ def build_surface_function():
                                    'other one. Off, the primitive data is never read.')
     link(area_gated, '', surface, 'LightDarken')
 
+    # --- flash -------------------------------------------------------------
+    # Colour and strength in one float4 rather than a slot each, because what colour something
+    # flashes is part of what happened to it: a hit that was blocked is a different colour, not a
+    # weaker one, and whatever writes the strength is the only thing that knows which.
+    flash = cpd_vector(fn, 'Flash', 9, 0, 3080,
+                       'Hit flash. RGB is the colour, alpha is how much of it. Written as custom '
+                       'primitive data 9 through 12 by MobFortStatics.')
+    b_flash = bool_param(fn, 'bFlash', False, GROUP_FEATURES, 0, 3140, 9,
+                         'A hit flash written per primitive. Off, the primitive data is never read '
+                         'and nothing downstream of it compiles.')
+    flash_color = switch(fn, b_flash, '', flash, '', const3(fn, (0, 0, 0), 200, 3200), '',
+                         400, 3140)
+    flash_amount = switch(fn, b_flash, '', flash, 'A', const(fn, 0.0, 200, 3320), '', 400, 3260)
+
     # --- specular ----------------------------------------------------------
     pano = texture_object_param(fn, 'SpecPanorama', TEX_PANORAMA, pano_type,
                                 GROUP_TEXTURES, 0, 1900, 3)
@@ -910,6 +940,8 @@ def build_surface_function():
         ('Brighten', surface, 'Brighten'),
         ('FresnelScale', surface, 'FresnelScale'),
         ('Wet', surface, 'Wet'),
+        ('FlashColor', flash_color, ''),
+        ('FlashAmount', flash_amount, ''),
     ]
     for i, (name, src, src_out) in enumerate(outs):
         out = fn_output(fn, name, 1200, i * 120, i)
@@ -1070,7 +1102,8 @@ def build_character_fx_function():
 
 # Mode order has to match FortDebugView in the ush.
 _DEBUG_MODES = ('0 off, 1 diffuse, 2 specular, 3 world normal, 4 cavity, 5 rim mask, 6 skin mask, '
-                '7 underglow, 8 distance brighten, 9 roughness, 10 metallic, 11 wetness')
+                '7 underglow, 8 distance brighten, 9 roughness, 10 metallic, 11 wetness, '
+                '12 flash')
 
 
 def build_compose_function():
@@ -1103,6 +1136,8 @@ def build_compose_function():
     emissive = _in('Emissive', FIT.FUNCTION_INPUT_SCALAR, 0.0)
     extra = _in('Extra', FIT.FUNCTION_INPUT_VECTOR3, (0, 0, 0))
     brighten = _in('Brighten', FIT.FUNCTION_INPUT_SCALAR, 0.0)
+    flash_color = _in('FlashColor', FIT.FUNCTION_INPUT_VECTOR3, (0, 0, 0))
+    flash_amount = _in('FlashAmount', FIT.FUNCTION_INPUT_SCALAR, 0.0)
     b_diffuse = _in('bUseDiffuse', FIT.FUNCTION_INPUT_STATIC_BOOL, None,
                     'Off drops the whole diffuse response and its gradient tap.')
     b_specular = _in('bUseSpecular', FIT.FUNCTION_INPUT_STATIC_BOOL, None,
@@ -1123,7 +1158,7 @@ def build_compose_function():
 
     node = custom(fn, _CODE_COMPOSE, CMOT.CMOT_FLOAT3,
                   ['Albedo', 'Diffuse', 'SunColor', 'Cavity', 'DiffuseScale', 'Specular',
-                   'SpecScale', 'Emissive', 'Extra', 'Brighten'],
+                   'SpecScale', 'Emissive', 'Extra', 'Brighten', 'FlashColor', 'FlashAmount'],
                   [], 800, 200)
     link(albedo, '', node, 'Albedo')
     link(diffuse_used, '', node, 'Diffuse')
@@ -1135,11 +1170,13 @@ def build_compose_function():
     link(emissive, '', node, 'Emissive')
     link(extra, '', node, 'Extra')
     link(brighten, '', node, 'Brighten')
+    link(flash_color, '', node, 'FlashColor')
+    link(flash_amount, '', node, 'FlashAmount')
 
     mode = scalar_param(fn, 'DebugMode', 1.0, GROUP_DEBUG, 300, 900, 1, _DEBUG_MODES)
     debug = custom(fn, _CODE_DEBUG, CMOT.CMOT_FLOAT3,
                    ['Mode', 'Diffuse', 'Specular', 'N', 'Cavity', 'Fresnel', 'SkinMask',
-                    'Underglow', 'Brighten', 'Roughness', 'Metallic', 'Wet'],
+                    'Underglow', 'Brighten', 'Roughness', 'Metallic', 'Wet', 'FlashAmount'],
                    [], 800, 900, 'Never compiled unless bDebug is on.')
     link(mode, '', debug, 'Mode')
     link(diffuse_used, '', debug, 'Diffuse')
@@ -1153,6 +1190,7 @@ def build_compose_function():
     link(roughness, '', debug, 'Roughness')
     link(metallic, '', debug, 'Metallic')
     link(wet, '', debug, 'Wet')
+    link(flash_amount, '', debug, 'FlashAmount')
 
     result = switch_param(fn, 'bDebug', debug, '', node, '', GROUP_DEBUG, 1100, 500,
                           default=False, sort=0,
@@ -1208,6 +1246,8 @@ def _wire_common(mat, surface, compose):
     link(surface, 'Roughness', compose, 'Roughness')
     link(surface, 'Metallic', compose, 'Metallic')
     link(surface, 'Wet', compose, 'Wet')
+    link(surface, 'FlashColor', compose, 'FlashColor')
+    link(surface, 'FlashAmount', compose, 'FlashAmount')
 
 
 def build_base_master():

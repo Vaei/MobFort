@@ -2,6 +2,7 @@
 
 #include "MobFortStatics.h"
 
+#include "MobFortTypes.h"
 #include "Components/MeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "GameFramework/Actor.h"
@@ -126,6 +127,41 @@ bool UMobFortStatics::SetGradientRow(UMaterialInstanceDynamic* Instance,
 	const EMobFortGradientRow Row, const float Index)
 {
 	return SetScalarIfPresent(Instance, GetGradientRowParameter(Row), Index);
+}
+
+void UMobFortStatics::SetFlash(UPrimitiveComponent* Component, const FLinearColor& Color,
+	const float Amount)
+{
+	if (Component)
+	{
+		Component->SetCustomPrimitiveDataVector4(MobFortData::Flash,
+			FVector4(Color.R, Color.G, Color.B, Amount));
+	}
+}
+
+int32 UMobFortStatics::SetFlashOnActor(AActor* Actor, const FLinearColor& Color, const float Amount,
+	const FName MeshTag)
+{
+	if (!Actor)
+	{
+		return 0;
+	}
+
+	int32 Count = 0;
+
+	TInlineComponentArray<UMeshComponent*> Meshes(Actor);
+	for (UMeshComponent* Mesh : Meshes)
+	{
+		if (!Mesh || (!MeshTag.IsNone() && !Mesh->ComponentHasTag(MeshTag)))
+		{
+			continue;
+		}
+
+		SetFlash(Mesh, Color, Amount);
+		++Count;
+	}
+
+	return Count;
 }
 
 bool UMobFortStatics::IsFortMaterial(UMaterialInstanceDynamic* Instance)

@@ -33,6 +33,18 @@ namespace MobFortData
 	 */
 	static constexpr int32 LightDarken = 8;
 
+	/**
+	 * A hit flash: RGB the colour the surface takes on, A how much of it.
+	 *
+	 * One vector rather than a scalar beside an instance colour, because what colour something
+	 * flashes is part of what happened to it - a hit that was blocked is a different colour, not a
+	 * weaker one - and a hundred characters share two instances.
+	 *
+	 * Four slots. A vector parameter compiles to a float4 whatever the material masks off it, so
+	 * 12 is claimed whether or not anything reads the alpha.
+	 */
+	static constexpr int32 Flash = 9;
+
 	/** One past the last slot claimed here. */
-	static constexpr int32 Num = 9;
+	static constexpr int32 Num = 13;
 }

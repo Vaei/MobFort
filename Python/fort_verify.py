@@ -30,7 +30,7 @@ EAL = unreal.EditorAssetLibrary
 ROOT = '/MobFort'
 
 SWITCHES = ['bUseDiffuse', 'bUseSpecular', 'bSpecularFresnel', 'bUseCRMTexture', 'bEmissive',
-            'bFriendFoeRim', 'bSkin', 'bUnderglow', 'bEnemy', 'bWetness', 'bDebug']
+            'bFriendFoeRim', 'bSkin', 'bUnderglow', 'bEnemy', 'bWetness', 'bFlash', 'bDebug']
 
 FULL = {'bUseDiffuse', 'bUseSpecular', 'bSpecularFresnel'}
 CHARACTER_FULL = FULL | {'bFriendFoeRim', 'bSkin', 'bUnderglow'}
@@ -162,6 +162,7 @@ def run():
             ('crm texture', full | {'bUseCRMTexture'}),
             ('emissive', full | {'bEmissive'}),
             ('wet', full | {'bWetness'}),
+            ('flash', full | {'bFlash'}),
         ]
         if name == 'M_FortCharacter':
             cases += [('no %s' % s, full - {s})
@@ -243,6 +244,19 @@ def run():
             # and the primitive data is never read - so this permutation must be the dearer one.
             r.check('%s wetness gives its cost back when off' % name,
                     on['ps'] < wet['ps'], 'ps %s off, %s on' % (on['ps'], wet['ps']))
+
+        # The flash is a colour and a strength read from primitive data and added at the end. It
+        # has no texture of its own, and off it must fold away entirely: the primitive data is
+        # never read and the add goes with it.
+        flash = m['flash']
+        if flash['ps']:
+            r.check('%s the flash costs no texture of its own' % name,
+                    flash['tex'] == on['tex'] and flash['samplers'] == on['samplers'],
+                    'tex %s -> %s, samplers %s -> %s'
+                    % (on['tex'], flash['tex'], on['samplers'], flash['samplers']))
+
+            r.check('%s the flash gives its cost back when off' % name,
+                    on['ps'] < flash['ps'], 'ps %s off, %s on' % (on['ps'], flash['ps']))
 
     if 'M_FortCharacter' in masters:
         m = measured['M_FortCharacter']
