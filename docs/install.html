@@ -60,6 +60,29 @@ Nothing in MobFort reads a light actor - the masters are Unlit, so the engine ne
 
 <div data-shot="install.instance"></div>
 
+<h3>Or a MetaHuman</h3>
+
+<p>Select the assembled character's Blueprint in the content browser, then <b>Fort &rarr; MetaHuman To Fort</b>. Every material on its face, body and clothing meshes is replaced with a <code>M_FortCharacter</code> instance, saved in a <code>Fort</code> folder beside each mesh.</p>
+
+<div data-shot="install.metahuman"></div>
+
+<div class="tw"><table class="free">
+<tbody>
+<tr><td>The entry is greyed out</td><td>nothing convertible is selected. Select the Blueprint or the skeletal meshes, not the folder</td></tr>
+<tr><td>The character is bald</td><td>hair is not a groom here. Select the Blueprint, not the meshes, and each groom's cards static mesh is put on <code>M_FortHair</code>. The Output Log lists them. Attach each to the <code>head</code> bone, offset by the inverse of that bone's reference pose, because the mesh is modelled in body space</td></tr>
+<tr><td>Hair is thin or patchy</td><td>raise <code>CoverageScale</code> on the hair instance, or lower <code>CoveragePower</code></td></tr>
+<tr><td>The log says a groom has no cards mesh</td><td>it was assembled with strands only. Reassemble with cards, or give it a mesh by hand</td></tr>
+<tr><td>No eyelashes</td><td>the eyelashes and the wet eye overlays are translucent, so they are hidden</td></tr>
+<tr><td>Clothing is one flat colour</td><td>its material has no base colour texture, so only its colour came across as <code>Tint</code></td></tr>
+<tr><td>The Output Log says <code>NO BASE COLOUR</code></td><td>no texture or colour was recognised on that material. Set <code>BaseColor</code> on the instance by hand</td></tr>
+<tr><td>Reassembled the character and it is lit again</td><td>assembly puts the original materials back. Run the entry again</td></tr>
+</tbody>
+</table></div>
+
+<p>Hair is a flat colour from the groom's melanin, and it follows the head rigidly: no strands, no sway. Roughness is a constant per instance, not the MetaHuman's map. To undo a conversion, run <code>fort_metahuman.restore('/Game/Path/To/Mesh')</code> in the Python console.</p>
+
+<p>Needs no MetaHuman plugin enabled, only the assembled assets.</p>
+
 <h2>What to expect first time</h2>
 
 <div class="tw"><table class="free">
@@ -80,6 +103,8 @@ Nothing in MobFort reads a light actor - the masters are Unlit, so the engine ne
 <tr><td><b>Open <i>&lt;atlas&gt;</i></b></td><td>one entry per Gradient asset in the project</td></tr>
 <tr><td><b>Sync Sun From Directional Light</b></td><td>writes the level's sun into <code>MPC_FortLighting</code></td></tr>
 <tr><td><b>Open MPC_FortLighting</b></td><td>scrub <code>Indirect</code> and every character follows live</td></tr>
+<tr><td><b>MetaHuman To Fort</b></td><td>puts the selected MetaHuman on <code>M_FortCharacter</code></td></tr>
+<tr><td><b>Panorama From Cubemap</b></td><td>bakes the selected cubemaps into panoramas <code>SpecPanorama</code> can take</td></tr>
 <tr><td><b>Open <i>&lt;master&gt;</i></b></td><td>the three masters</td></tr>
 <tr><td><b>Verify Contract</b></td><td>asserts what the <a href="performance.html">cost</a> page claims. 53 checks, Output Log</td></tr>
 <tr><td><b>Rebuild Materials</b></td><td>re-authors every asset from <code>author_fort.py</code></td></tr>

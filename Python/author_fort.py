@@ -75,6 +75,7 @@ GROUP_DIFFUSE = '40 - Diffuse'
 GROUP_WET = '45 - Wetness'
 GROUP_TEAM = '50 - Team'
 GROUP_SKIN = '60 - Skin'
+GROUP_HAIR = '70 - Hair'
 GROUP_DEBUG = '90 - Debug'
 
 
@@ -1349,9 +1350,64 @@ def build_weapon_master():
     return mat, _finish_master(mat, sig, compose)
 
 
+_CODE_HAIR_COVERAGE = """
+return saturate(pow(max(Coverage, 0.0f), Power) * Scale);
+"""
+
+
+def build_hair_master():
+    """M_FortHair: hair cards, which are strips of mostly nothing.
+
+    The base master with a coverage mask on top, because the other three are opaque and a card is
+    a texture of strands with air between them. Masked rather than translucent so it still writes
+    depth and sorts against the head it sits on. Two sided because a card has no back.
+    """
+    mat = get_or_create_material('M_FortHair')
+    mat.set_editor_property('used_with_skeletal_mesh', True)
+
+    surface = fn_call(mat, 'MF_FortSurface', 0, 0)
+    sig = _surface_signals(mat, surface)
+
+    diffuse = fn_call(mat, 'MF_FortGradientDiffuse', 400, 0)
+    link(sig['DiffuseTime'][0], sig['DiffuseTime'][1], diffuse, 'DiffuseTime')
+    link(const(mat, 0.0, 200, 200), '', diffuse, 'SkinMask')
+    link(expr(mat, unreal.MaterialExpressionStaticBool, 200, 300), '', diffuse, 'bSkin')
+
+    compose = fn_call(mat, 'MF_FortCompose', 800, 0)
+    _wire_common(mat, sig, compose)
+    link(diffuse, '', compose, 'Diffuse')
+    _quality_switches(mat, compose, 400, 600)
+
+    errors = _finish_master(mat, sig, compose)
+
+    mat.set_editor_property('blend_mode', unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property('two_sided', True)
+
+    # T_BaseCRM as the placeholder: it is a masks texture whose red channel is 1, so an instance
+    # with no coverage texture draws the whole card rather than none of it.
+    coverage = texture_sample_param(mat, 'Coverage', TEX_CRM, ST.SAMPLERTYPE_MASKS,
+                                    GROUP_HAIR, 800, 1400, 0)
+    power = scalar_param(mat, 'CoveragePower', 0.5, GROUP_HAIR, 800, 1700, 1,
+                         'Below 1 thickens thin strands, which is what a strand a pixel wide '
+                         'needs to survive the cutoff.')
+    scale = scalar_param(mat, 'CoverageScale', 2.0, GROUP_HAIR, 800, 1800, 2,
+                         'Multiplies the coverage before the cutoff. Raise it for fuller hair.')
+    mask = custom(mat, _CODE_HAIR_COVERAGE, CMOT.CMOT_FLOAT1, ['Coverage', 'Power', 'Scale'], [],
+                  1200, 1500, 'Card coverage, thickened and clamped.')
+    link(coverage, 'R', mask, 'Coverage')
+    link(power, '', mask, 'Power')
+    link(scale, '', mask, 'Scale')
+    MEL.connect_material_property(mask, '', MP.MP_OPACITY_MASK)
+
+    errors = MEL.recompile_material(mat)
+    save(mat)
+    return mat, errors
+
+
 def build_masters():
     results = []
-    for builder in (build_base_master, build_character_master, build_weapon_master):
+    for builder in (build_base_master, build_character_master, build_weapon_master,
+                    build_hair_master):
         mat, errors = builder()
         results.append((mat, errors))
         if errors:

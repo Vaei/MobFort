@@ -34,6 +34,18 @@ private:
 	/** @return Whether the content browser selection holds a cubemap. */
 	static bool HasCubemapSelected();
 
+	/**
+	 * Puts the MetaHuman selected in the content browser on M_FortCharacter.
+	 *
+	 * Read off the assets by name in fort_metahuman.py, so neither module depends on a MetaHuman plugin.
+	 */
+	static void ConvertSelectedMetaHuman();
+	static bool CanConvertMetaHuman();
+	static FText ConvertMetaHumanReason();
+
+	/** @return Whether the content browser selection holds an asset of any of these classes. */
+	static bool HasSelected(TConstArrayView<const UClass*> Classes);
+
 	/** Copies the shipped atlas so a character can have gradients of its own. */
 	static void NewCharacterAtlas();
 	static bool CanMakeAtlas();

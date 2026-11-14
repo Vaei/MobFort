@@ -109,6 +109,8 @@ Team Fortress 2 is the basis for this shading that Riot built upon - the wrapped
 3. **Fort &rarr; Sync Sun From Directional Light**.
 4. Instance `M_FortCharacter`, set `BaseColor` / `Normal` / `CRM`, tick `bUseCRMTexture`.
 
+For a MetaHuman, skip step 4: select its Blueprint in the content browser and run **Fort &rarr; MetaHuman To Fort**. No MetaHuman plugin has to be enabled.
+
 Duplicate that instance and tick `bEnemy` for the second rim palette. Everything else is on the [documentation site](https://vaei.github.io/MobFort/).
 
 ## License

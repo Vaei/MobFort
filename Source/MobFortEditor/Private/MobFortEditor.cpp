@@ -9,7 +9,9 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "Editor.h"
+#include "Engine/Blueprint.h"
 #include "Engine/DirectionalLight.h"
+#include "Engine/SkeletalMesh.h"
 #include "EngineUtils.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -247,6 +249,43 @@ TSharedRef<SWidget> FMobFortEditorModule::BuildMenu()
 				FSoftObjectPath(MobFort::LightingCollection))));
 	Menu.EndSection();
 
+	Menu.BeginSection(TEXT("FortConvert"), LOCTEXT("ConvertSection", "Convert Selection"));
+	Menu.AddMenuEntry(
+		LOCTEXT("MetaHuman", "MetaHuman To Fort"),
+		Reason(LOCTEXT("MetaHumanTip",
+			"Puts the MetaHuman selected in the content browser on M_FortCharacter. Select its "
+			"Blueprint, or its skeletal meshes.\n\n"
+			"Makes one instance per material in a Fort folder beside each mesh and points the mesh "
+			"at them: skin with the skin falloff on, each eye baked from its sclera and iris into "
+			"one texture, the translucent eye overlays and eyelashes hidden. With the Blueprint "
+			"selected, each groom's cards mesh is put on M_FortHair, ready to attach to the head "
+			"bone.\n\n"
+			"Run it again after reassembling the character. Each instance remembers the material it "
+			"replaced, and fort_metahuman.restore() in Python puts them back."),
+			&FMobFortEditorModule::ConvertMetaHumanReason),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("ClassIcon.SkeletalMesh")),
+		FUIAction(
+			FExecuteAction::CreateStatic(&FMobFortEditorModule::ConvertSelectedMetaHuman),
+			FCanExecuteAction::CreateStatic(&FMobFortEditorModule::CanConvertMetaHuman)));
+
+	Menu.AddMenuEntry(
+		LOCTEXT("Panorama", "Panorama From Cubemap"),
+		LOCTEXT("PanoramaTip",
+			"Bakes the cubemaps selected in the content browser into the long/lat images the "
+			"specular reads, one beside each cube in a Panorama folder.\n\n"
+			"A cubemap cannot be assigned to SpecPanorama and an .hdr imports as one whatever the "
+			"import settings say, which is what this is for. The bake goes through a material that "
+			"samples the cube, so the seam lands where FortPanoramaUV expects it rather than where "
+			"the source file happened to put it.\n\n"
+			"Mips are generated, because roughness picks one: without a chain every surface is a "
+			"mirror at every roughness and nothing says so. The Output Log reports the MaxMip to "
+			"set on the instance."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("ClassIcon.TextureCube")),
+		FUIAction(
+			FExecuteAction::CreateStatic(&FMobFortEditorModule::ConvertSelectedToPanorama),
+			FCanExecuteAction::CreateStatic(&FMobFortEditorModule::HasCubemapSelected)));
+	Menu.EndSection();
+
 	Menu.BeginSection(TEXT("FortMasters"), LOCTEXT("MastersSection", "Masters"));
 	for (const TCHAR* Master : MobFort::Masters)
 	{
@@ -289,22 +328,6 @@ TSharedRef<SWidget> FMobFortEditorModule::BuildMenu()
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Refresh")),
 		FUIAction(FExecuteAction::CreateStatic(&FMobFortEditorModule::RebuildMaterials)));
 
-	Menu.AddMenuEntry(
-		LOCTEXT("Panorama", "Panorama From Cubemap"),
-		LOCTEXT("PanoramaTip",
-			"Bakes the cubemaps selected in the content browser into the long/lat images the "
-			"specular reads, one beside each cube in a Panorama folder.\n\n"
-			"A cubemap cannot be assigned to SpecPanorama and an .hdr imports as one whatever the "
-			"import settings say, which is what this is for. The bake goes through a material that "
-			"samples the cube, so the seam lands where FortPanoramaUV expects it rather than where "
-			"the source file happened to put it.\n\n"
-			"Mips are generated, because roughness picks one: without a chain every surface is a "
-			"mirror at every roughness and nothing says so. The Output Log reports the MaxMip to "
-			"set on the instance."),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("ClassIcon.TextureCube")),
-		FUIAction(
-			FExecuteAction::CreateStatic(&FMobFortEditorModule::ConvertSelectedToPanorama),
-			FCanExecuteAction::CreateStatic(&FMobFortEditorModule::HasCubemapSelected)));
 	Menu.EndSection();
 
 	Menu.BeginSection(TEXT("FortSettings"), LOCTEXT("SettingsSection", "Settings"));
@@ -400,7 +423,7 @@ void FMobFortEditorModule::ConvertSelectedToPanorama()
 		LOCTEXT("PanoramaDone", "Fort: panoramas baked. See the Output Log for their MaxMip."));
 }
 
-bool FMobFortEditorModule::HasCubemapSelected()
+bool FMobFortEditorModule::HasSelected(TConstArrayView<const UClass*> Classes)
 {
 	const FContentBrowserModule* ContentBrowser =
 		FModuleManager::GetModulePtr<FContentBrowserModule>(TEXT("ContentBrowser"));
@@ -413,17 +436,52 @@ bool FMobFortEditorModule::HasCubemapSelected()
 	TArray<FAssetData> Selected;
 	ContentBrowser->Get().GetSelectedAssets(Selected);
 
-	// The class name rather than the asset: asking for the object would load every cube the browser
-	// is showing, every time the menu is opened.
+	// The class name rather than the asset: asking for the object would load everything the browser
+	// has selected, every time the menu is opened.
 	for (const FAssetData& Asset : Selected)
 	{
-		if (Asset.AssetClassPath == UTextureCube::StaticClass()->GetClassPathName())
+		for (const UClass* Class : Classes)
 		{
-			return true;
+			if (Asset.AssetClassPath == Class->GetClassPathName())
+			{
+				return true;
+			}
 		}
 	}
 
 	return false;
+}
+
+bool FMobFortEditorModule::HasCubemapSelected()
+{
+	return HasSelected({ UTextureCube::StaticClass() });
+}
+
+bool FMobFortEditorModule::CanConvertMetaHuman()
+{
+	return IsPythonAvailable() && HasSelected({ USkeletalMesh::StaticClass(), UBlueprint::StaticClass() });
+}
+
+FText FMobFortEditorModule::ConvertMetaHumanReason()
+{
+	if (!IsPythonAvailable())
+	{
+		return LOCTEXT("MetaHumanNoPython", "This needs the Python Editor Script Plugin.");
+	}
+	if (!CanConvertMetaHuman())
+	{
+		return LOCTEXT("MetaHumanNoSelection",
+			"Select the character's Blueprint or its skeletal meshes in the content browser.");
+	}
+	return FText::GetEmpty();
+}
+
+void FMobFortEditorModule::ConvertSelectedMetaHuman()
+{
+	RunPython(
+		TEXT("import importlib, fort_metahuman; importlib.reload(fort_metahuman); ")
+		TEXT("fort_metahuman.convert_selected()"),
+		LOCTEXT("MetaHumanDone", "Fort: MetaHuman converted. See the Output Log."));
 }
 
 bool FMobFortEditorModule::CanMakeAtlas()
