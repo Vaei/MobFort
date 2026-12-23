@@ -374,6 +374,10 @@ def bake_eye(source, output_path):
     if _switch(source, IRIS_GAIN_SWITCH, False):
         gain = _scalar(source, IRIS_GAIN_PARAM, 1.0)
 
+    # A texture the editor has not finished building draws as its grey placeholder, with no error.
+    unreal.SystemLibrary.execute_console_command(
+        None, 'MobFort.MakeTexturesReady %s %s' % (sclera.get_path_name(), iris.get_path_name()))
+
     instance = unreal.MaterialLibrary.create_dynamic_material_instance(
         _world(), build_eye_bake_material())
     instance.set_texture_parameter_value('Sclera', sclera)
@@ -391,14 +395,15 @@ def bake_eye(source, output_path):
                                         unreal.LinearColor(0.0, 0.0, 0.0, 1.0), False)
     KRL.draw_material_to_render_target(_world(), target, instance)
 
-    # CreateUniqueAssetName names the result, so anything already on the path would push this one
-    # to a _1 that no instance points at.
+    # An existing texture is drawn over, not replaced: deleting one an instance still points at
+    # fails, and the new one then lands beside it under a numbered name.
     if EAL.does_asset_exist(output_path):
-        EAL.delete_asset(output_path)
-
-    texture = KRL.render_target_create_static_texture2d_editor_only(
-        target, output_path, unreal.TextureCompressionSettings.TC_HDR,
-        unreal.TextureMipGenSettings.TMGS_FROM_TEXTURE_GROUP)
+        texture = unreal.load_asset(output_path)
+        KRL.convert_render_target_to_texture2d_editor_only(_world(), target, texture)
+    else:
+        texture = KRL.render_target_create_static_texture2d_editor_only(
+            target, output_path, unreal.TextureCompressionSettings.TC_HDR,
+            unreal.TextureMipGenSettings.TMGS_FROM_TEXTURE_GROUP)
     if texture is None:
         _warn('%s produced no eye texture' % source.get_name())
         return None
@@ -707,11 +712,20 @@ def _blueprint_parts(blueprint):
     return meshes, list(grooms.values())
 
 
+def convert_blueprint(blueprint_path):
+    """One MetaHuman by its Blueprint's path. For a script that runs after assembly."""
+    return _convert_assets([unreal.load_asset(blueprint_path)])
+
+
 def convert_selected():
     """Every Blueprint and skeletal mesh selected in the content browser. What the menu calls."""
+    return _convert_assets(unreal.EditorUtilityLibrary.get_selected_assets())
+
+
+def _convert_assets(assets):
     meshes = []
     grooms = []
-    for asset in unreal.EditorUtilityLibrary.get_selected_assets():
+    for asset in assets:
         if isinstance(asset, unreal.SkeletalMesh):
             found = [asset]
         elif isinstance(asset, unreal.Blueprint):

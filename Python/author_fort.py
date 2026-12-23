@@ -1298,6 +1298,7 @@ def build_character_master():
     """
     mat = get_or_create_material('M_FortCharacter')
     mat.set_editor_property('used_with_skeletal_mesh', True)
+    mat.set_editor_property('used_with_morph_targets', True)
 
     surface = fn_call(mat, 'MF_FortSurface', 0, 0)
     sig = _surface_signals(mat, surface)

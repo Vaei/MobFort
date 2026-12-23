@@ -12,6 +12,7 @@
 #include "Engine/Blueprint.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/Texture2D.h"
 #include "EngineUtils.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -25,6 +26,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Styling/AppStyle.h"
+#include "TextureCompiler.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolMenus.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -64,6 +66,36 @@ namespace MobFort
 		}
 		return nullptr;
 	}
+}
+
+namespace MobFort
+{
+	/**
+	 * Blocks until the named textures have finished building and streamed in their top mip.
+	 *
+	 * A bake that samples a texture the editor is still building draws the grey placeholder in its place and says
+	 * nothing, which is every texture nothing has looked at yet this session. Scripting has no way to wait for one.
+	 */
+	static void MakeTexturesReady(const TArray<FString>& Args)
+	{
+		for (const FString& Path : Args)
+		{
+			UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, *Path);
+			if (!Texture)
+			{
+				continue;
+			}
+
+			FTextureCompilingManager::Get().FinishCompilation({ Texture });
+			Texture->SetForceMipLevelsToBeResident(30.f);
+			Texture->WaitForStreaming();
+		}
+	}
+
+	static FAutoConsoleCommand MakeTexturesReadyCommand(
+		TEXT("MobFort.MakeTexturesReady"),
+		TEXT("Waits for textures to finish building and streaming before something bakes from them: <texture> [texture...]"),
+		FConsoleCommandWithArgsDelegate::CreateStatic(&MakeTexturesReady));
 }
 
 void FMobFortEditorModule::StartupModule()
